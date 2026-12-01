@@ -3,8 +3,8 @@ import { RefreshCw } from "lucide-react";
 import { HkMap } from "@/components/hk-map";
 import { DISTRICTS, HK_BOUNDS, REGIONS, boundsFor, districtOf, type DistrictId } from "@/data/districts";
 import { SHOPS } from "@/data/shops";
-import { listReports, submitReport } from "@/lib/reports.functions";
-import { GROUPS, RANGE_STOPS, clipNote, formatWhen, groupForBrand, inferBrand, placeKey, qtyChipClass, rangeLabel, type GroupId, type Qty, type SoupPin, type SoupReport } from "@/lib/soup";
+import { listHiddenShops, listReports, submitReport } from "@/lib/reports.functions";
+import { GROUPS, RANGE_STOPS, clipNote, formatWhen, groupForBrand, inferBrand, placeKey, qtyChipClass, rangeLabel, shopNameKey, type GroupId, type Qty, type SoupPin, type SoupReport } from "@/lib/soup";
 
 type Picked = { brand: string; name: string; address: string; lat: number; lng: number; fromList: boolean };
 type Focus = { lat: number; lng: number; token: number };
@@ -51,6 +51,7 @@ function messageOf(error: unknown) {
 
 export function PatrolApp({ initialReports }: { initialReports: SoupReport[] }) {
   const [reports, setReports] = useState(initialReports);
+  const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
   const [groupId, setGroupId] = useState<GroupId>("park");
   const [qty, setQty] = useState<Qty>("好多");
   const [note, setNote] = useState("");
@@ -60,6 +61,7 @@ export function PatrolApp({ initialReports }: { initialReports: SoupReport[] }) 
   const [when, setWhen] = useState("");
   const [minutes, setMinutes] = useState(1440);
   const [shown, setShown] = useState<Record<Qty, boolean>>({ 好多: true, 好少: true, 冇晒: true });
+  const [showListed, setShowListed] = useState(false);
   const [mapGroups, setMapGroups] = useState<Record<GroupId, boolean>>({ park: true, well: true, other: true });
   const [cluster, setCluster] = useState(true);
   const [districts, setDistricts] = useState<DistrictId[]>([]);
@@ -82,11 +84,12 @@ export function PatrolApp({ initialReports }: { initialReports: SoupReport[] }) 
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      void listReports()
-        .then(setReports)
-        .catch(() => undefined);
-    }, 45000);
+    const pull = () => {
+      void listReports().then(setReports).catch(() => undefined);
+      void listHiddenShops().then(setHiddenKeys).catch(() => undefined);
+    };
+    pull();
+    const timer = window.setInterval(pull, 45000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -107,12 +110,13 @@ export function PatrolApp({ initialReports }: { initialReports: SoupReport[] }) 
     const brands = group.brands as readonly string[];
     const parts = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return SHOPS.filter((shop) => {
+      if (hiddenKeys.includes(shopNameKey(shop.brand, shop.name))) return false;
       if (!brands.includes(shop.brand)) return false;
       if (!parts.length) return true;
       const hay = `${shop.brand}${shop.name}${shop.address}`.toLowerCase();
       return parts.every((part) => hay.includes(part));
     }).slice(0, 12);
-  }, [group, query]);
+  }, [group, query, hiddenKeys]);
 
   const visible = useMemo(() => {
     const cut = Date.now() - minutes * 60 * 1000;
@@ -146,8 +150,28 @@ export function PatrolApp({ initialReports }: { initialReports: SoupReport[] }) 
         history: top.map((row) => ({ at: formatWhen(row.at), filedAt: formatWhen(row.filedAt), qty: row.qty, note: row.note })),
       });
     }
+    if (showListed) {
+      const reported = new Set(reports.map((row) => shopNameKey(row.brand, row.name)));
+      for (const shop of SHOPS) {
+        const key = shopNameKey(shop.brand, shop.name);
+        if (reported.has(key) || hiddenKeys.includes(key)) continue;
+        if (!mapGroups[groupForBrand(shop.brand).id]) continue;
+        const district = districtOf(shop.lat, shop.lng);
+        if (districts.length && (!district || !districts.includes(district))) continue;
+        next.push({
+          key: `listed|${shopNameKey(shop.brand, shop.name)}`,
+          lat: shop.lat,
+          lng: shop.lng,
+          brand: shop.brand,
+          name: shop.name,
+          address: shop.address || shop.name,
+          qty: "未報",
+          history: [],
+        });
+      }
+    }
     return next;
-  }, [visible]);
+  }, [visible, reports, showListed, mapGroups, districts, hiddenKeys]);
 
   function chooseDistricts(next: DistrictId[]) {
     const known = new Set(DISTRICTS.map((district) => district.id));
@@ -253,7 +277,7 @@ export function PatrolApp({ initialReports }: { initialReports: SoupReport[] }) 
     <div className="min-h-dvh bg-cream text-ink lg:flex lg:h-dvh lg:flex-col">
       <header className="flex justify-center border-b-2 border-ink bg-paper">
         <h1 className="sr-only">金寶湯糾察</h1>
-        <img src="/og.jpg" alt="金寶湯糾察" className="block h-auto max-h-[42vh] w-auto max-w-full" />
+        <img src="/og.jpg" alt="金寶湯糾察" className="block h-auto max-h-36 w-auto max-w-full sm:max-h-32 lg:max-h-28" />
       </header>
       <p className="border-b-2 border-ink px-4 py-2 text-xs leading-relaxed text-ink/80">
         非官方數據，地圖根據公開資料並綜合各方網上消息及匿名回報，只求希望有心人尋獲小狗，如有問題請多多包涵 - Gary.TC
@@ -398,6 +422,11 @@ export function PatrolApp({ initialReports }: { initialReports: SoupReport[] }) 
             {label}
           </label>
         ))}
+        <label className="inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 border-ink bg-cream px-3 text-sm font-bold">
+          <input type="checkbox" className="size-4 accent-ink" checked={showListed} onChange={() => setShowListed((current) => !current)} />
+          <span className="size-2.5 rounded-full bg-[#8a8178]" />
+          未報
+        </label>
         <label className="inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 border-ink bg-paper px-3 text-sm font-bold">
           <input type="checkbox" className="size-4 accent-ink" checked={cluster} onChange={() => setCluster((current) => !current)} />
           {cluster ? "合併附近釘" : "每點獨立"}
@@ -466,6 +495,7 @@ export function PatrolApp({ initialReports }: { initialReports: SoupReport[] }) 
             <input
               id="when"
               type="datetime-local"
+              lang="en-GB"
               value={when}
               onChange={(event) => setWhen(event.target.value)}
               className="min-h-11 min-w-0 flex-1 rounded-xl border-2 border-ink bg-cream px-3 text-base"
@@ -545,7 +575,7 @@ export function PatrolApp({ initialReports }: { initialReports: SoupReport[] }) 
               {!visible.filter((row) => shown[row.qty]).length ? <li className="rounded-xl border-2 border-ink bg-paper px-3 py-3 text-sm">呢個篩選未有報料</li> : null}
             </ul>
         </section>
-        <section ref={mapFrame} className="relative order-1 h-96 overflow-hidden rounded-2xl border-2 border-ink shadow-stamp lg:order-2 lg:h-full lg:min-h-0">
+        <section ref={mapFrame} className="relative order-1 h-[58vh] min-h-80 overflow-hidden rounded-2xl border-2 border-ink shadow-stamp lg:order-2 lg:h-full lg:min-h-0">
           <HkMap pins={pins} focus={focus} draft={picked} onPick={pinAt} cluster={cluster} frame={frame} />
           <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-xl border-2 border-ink bg-cream px-3 py-2 text-xs shadow-stamp">
             <span className="mr-1 inline-block size-2.5 rounded-full bg-moss" />
@@ -554,7 +584,12 @@ export function PatrolApp({ initialReports }: { initialReports: SoupReport[] }) 
             好少
             <span className="mr-1 ml-3 inline-block size-2.5 rounded-full bg-soup" />
             冇晒
-            <div className="mt-1 text-ink/70">地圖由地政總署提供</div>
+            <span className="mr-1 ml-3 inline-block size-2.5 rounded-full bg-[#8a8178]" />
+            未報
+            <div className="mt-1 flex items-center gap-1.5 text-ink/70">
+              <img src="/landsd-logo-sm.svg" alt="" className="h-4 w-auto" />
+              <span>地圖由地政總署提供</span>
+            </div>
           </div>
         </section>
       </div>

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { createReport, listPublicReports, type ReportInput } from "@/lib/reports.functions";
+import { clientIp, createReport, listPublicReports, type ReportInput } from "@/lib/reports.functions";
 
 function fail(error: unknown, status = 400) {
   const message = error instanceof Error && error.message ? error.message : "交唔到";
@@ -24,7 +24,7 @@ export const Route = createFileRoute("/api/reports")({
           return Response.json({ error: "需要 JSON" }, { status: 400 });
         }
         try {
-          return Response.json(await createReport(body), { status: 201 });
+          return Response.json(await createReport(body, { source: "api", ip: clientIp(request) }), { status: 201 });
         } catch (error) {
           return fail(error);
         }

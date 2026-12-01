@@ -2,7 +2,8 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
 import { getSql } from "@/lib/db";
-import { asQty, clipNote } from "@/lib/soup";
+import { SHOPS } from "@/data/shops";
+import { asQty, clipNote, shopNameKey } from "@/lib/soup";
 
 const scryptAsync = promisify(scrypt);
 const COOKIE = "soup_desk";
@@ -171,6 +172,8 @@ export type DeskRow = {
   at: string;
   filedAt: string;
   hidden: boolean;
+  source: string;
+  ip: string;
 };
 
 export async function listDesk(): Promise<DeskRow[]> {
@@ -185,8 +188,10 @@ export async function listDesk(): Promise<DeskRow[]> {
     at: string | Date;
     filed_at: string | Date | null;
     hidden_at: string | Date | null;
+    source: string | null;
+    source_ip: string | null;
   }>`
-    select id, brand, shop_name as name, qty, note, reported_at as at, created_at as filed_at, hidden_at
+    select id, brand, shop_name as name, qty, note, reported_at as at, created_at as filed_at, hidden_at, source, source_ip
     from soup_reports
     where reported_at >= now() - interval '7 days'
     order by reported_at desc, created_at desc
@@ -201,6 +206,8 @@ export async function listDesk(): Promise<DeskRow[]> {
     at: row.at instanceof Date ? row.at.toISOString() : String(row.at),
     filedAt: row.filed_at instanceof Date ? row.filed_at.toISOString() : String(row.filed_at ?? row.at),
     hidden: Boolean(row.hidden_at),
+    source: String(row.source ?? ""),
+    ip: String(row.source_ip ?? ""),
   }));
 }
 
@@ -233,4 +240,40 @@ export async function updateReport(input: { id: string; qty: string; note: strin
     returning id
   `;
   if (!rows[0]) throw new Error("搵唔到呢條");
+}
+
+export async function listGrayShops() {
+  await requireSession();
+  const sql = await getSql();
+  const reported = await sql<{ brand: string; name: string }>`
+    select distinct brand, shop_name as name from soup_reports where hidden_at is null
+  `;
+  const hidden = await sql<{ brand: string; shop_name: string }>`
+    select brand, shop_name from hidden_shops order by hidden_at desc
+  `;
+  const reportedKeys = new Set(reported.map((row) => shopNameKey(String(row.brand), String(row.name))));
+  const hiddenKeys = new Set(hidden.map((row) => shopNameKey(String(row.brand), String(row.shop_name))));
+  const open = SHOPS.filter((shop) => {
+    const key = shopNameKey(shop.brand, shop.name);
+    return !reportedKeys.has(key) && !hiddenKeys.has(key);
+  }).map((shop) => ({ brand: shop.brand, name: shop.name, address: shop.address }));
+  const removed = hidden.map((row) => ({ brand: String(row.brand), name: String(row.shop_name) }));
+  return { open, removed };
+}
+
+export async function setShopHidden(brand: string, name: string, hidden: boolean) {
+  await requireSession();
+  const key = shopNameKey(brand, name);
+  const shop = SHOPS.find((item) => shopNameKey(item.brand, item.name) === key);
+  if (!shop) throw new Error("搵唔到呢間");
+  const sql = await getSql();
+  if (hidden) {
+    await sql`
+      insert into hidden_shops (shop_key, brand, shop_name)
+      values (${key}, ${shop.brand}, ${shop.name})
+      on conflict (shop_key) do nothing
+    `;
+    return;
+  }
+  await sql`delete from hidden_shops where shop_key = ${key}`;
 }

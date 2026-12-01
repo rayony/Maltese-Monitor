@@ -27,7 +27,7 @@ export type SoupPin = {
   brand: string;
   name: string;
   address: string;
-  qty: Qty;
+  qty: Qty | "未報";
   history: { at: string; filedAt: string; qty: Qty; note: string }[];
 };
 
@@ -52,7 +52,8 @@ export function qtyChipClass(qty: string) {
   return "bg-yolk text-ink";
 }
 
-export function qtyPinClass(qty: Qty) {
+export function qtyPinClass(qty: Qty | "未報") {
+  if (qty === "未報") return "is-listed";
   if (qty === "好多") return "is-many";
   if (qty === "冇晒") return "is-none";
   return "is-few";
@@ -71,6 +72,10 @@ export function inferBrand(groupId: GroupId, text: string) {
 
 export function placeKey(r: Pick<SoupReport, "brand" | "name" | "address">) {
   return `${r.brand}|${r.name}|${r.address}`.replace(/\s+/g, "");
+}
+
+export function shopNameKey(brand: string, name: string) {
+  return `${brand}|${name}`.replace(/\s+/g, "").toLowerCase();
 }
 
 export function formatWhen(iso: string) {

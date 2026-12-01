@@ -68,6 +68,11 @@
 .soup-cluster.is-none {
   background: var(--color-soup);
 }
+.soup-pin.is-listed,
+.soup-cluster.is-listed {
+  background: #8a8178;
+  color: var(--color-cream);
+}
 .soup-pin.is-many {
   width: 1.375rem;
   height: 1.375rem;
@@ -149,6 +154,10 @@
 }
 .soup-qty.is-none {
   background: var(--color-soup);
+  color: var(--color-cream);
+}
+.soup-qty.is-listed {
+  background: #8a8178;
   color: var(--color-cream);
 }
 .soup-seen {

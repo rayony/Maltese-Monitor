@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { deskChange, deskEdit, deskEnter, deskHide, deskLeave, deskReports, deskSetup, deskState } from "@/lib/admin.functions";
+import { deskChange, deskEdit, deskEnter, deskGray, deskHide, deskHideShop, deskLeave, deskReports, deskSetup, deskState } from "@/lib/admin.functions";
 import { clipNote, formatWhen, qtyChipClass, type Qty } from "@/lib/soup";
+
+type GrayShop = { brand: string; name: string; address?: string };
 
 type DeskRow = {
   id: string;
@@ -12,6 +14,8 @@ type DeskRow = {
   at: string;
   filedAt: string;
   hidden: boolean;
+  source: string;
+  ip: string;
 };
 
 function hkInput(iso: string) {
@@ -53,6 +57,9 @@ function DeskPage() {
   const [draftQty, setDraftQty] = useState<Qty>("好多");
   const [draftNote, setDraftNote] = useState("");
   const [draftWhen, setDraftWhen] = useState("");
+  const [shopQuery, setShopQuery] = useState("");
+  const [grayOpen, setGrayOpen] = useState<GrayShop[]>([]);
+  const [grayRemoved, setGrayRemoved] = useState<GrayShop[]>([]);
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -60,6 +67,12 @@ function DeskPage() {
     if (!gate.signedIn) return;
     void deskReports()
       .then(setRows)
+      .catch((error) => setStatus(messageOf(error)));
+    void deskGray()
+      .then((data) => {
+        setGrayOpen(data.open);
+        setGrayRemoved(data.removed);
+      })
       .catch((error) => setStatus(messageOf(error)));
   }, [gate.signedIn]);
 
@@ -163,6 +176,10 @@ function DeskPage() {
                   {row.brand} {row.name}
                   {row.note ? <span className="mt-1 block">{row.note}</span> : null}
                   <span className="mt-1 block text-ink/70">目擊 {formatWhen(row.at)} · 報料 {formatWhen(row.filedAt)}</span>
+                  <span className="block text-ink/70">
+                    來源 {row.source === "api" ? "API" : row.source === "web" ? "平台" : "未記"}
+                    {row.ip ? ` · ${row.ip}` : ""}
+                  </span>
                   {editing === row.id ? (
                     <div className="mt-2 space-y-2">
                       <div className="flex gap-2">
@@ -188,6 +205,7 @@ function DeskPage() {
                       <p className="text-xs font-bold">目擊時間</p>
                       <input
                         type="datetime-local"
+                        lang="en-GB"
                         value={draftWhen}
                         onChange={(event) => setDraftWhen(event.target.value)}
                         className="min-h-11 w-full rounded-xl border-2 border-ink bg-cream px-3"
@@ -244,6 +262,75 @@ function DeskPage() {
               ))}
               {!rows.length ? <li className="rounded-xl border-2 border-ink bg-paper px-3 py-3 text-sm">近 7 日未有報料</li> : null}
             </ul>
+            <section className="mt-6 border-t-2 border-dashed border-ink pt-4">
+              <p className="text-sm font-bold">未報灰色舖</p>
+              <p className="mt-1 text-xs text-ink/70">官方清單有、未有人報數量。移除之後地圖同揀舖都唔再見到。而家 {grayOpen.length} 間。</p>
+              <input
+                value={shopQuery}
+                onChange={(event) => setShopQuery(event.target.value)}
+                placeholder="打舖名或地址"
+                className="mt-2 min-h-11 w-full rounded-xl border-2 border-ink bg-cream px-3"
+              />
+              <ul className="mt-2 space-y-2">
+                {grayOpen
+                  .filter((shop) => {
+                    const q = shopQuery.trim().toLowerCase();
+                    if (!q) return false;
+                    return `${shop.brand}${shop.name}${shop.address ?? ""}`.toLowerCase().includes(q);
+                  })
+                  .slice(0, 20)
+                  .map((shop) => (
+                    <li key={`${shop.brand}|${shop.name}`} className="rounded-xl border-2 border-ink bg-paper px-3 py-2 text-sm">
+                      <span className="mr-2 inline-block rounded-full bg-[#8a8178] px-2 py-0.5 text-xs text-cream">未報</span>
+                      {shop.brand} {shop.name}
+                      {shop.address ? <span className="mt-1 block text-xs text-ink/70">{shop.address}</span> : null}
+                      <button
+                        type="button"
+                        disabled={pending}
+                        className="mt-2 min-h-11 rounded-xl border-2 border-ink bg-cream px-3 text-sm disabled:opacity-60"
+                        onClick={() =>
+                          void run(async () => {
+                            await deskHideShop({ data: { brand: shop.brand, name: shop.name, hidden: true } });
+                            const data = await deskGray();
+                            setGrayOpen(data.open);
+                            setGrayRemoved(data.removed);
+                          }, "已移除")
+                        }
+                      >
+                        移除
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+              {shopQuery.trim() ? null : <p className="mt-2 text-xs text-ink/60">打舖名先列出，避免一次過顯示晒。</p>}
+              {grayRemoved.length ? (
+                <div className="mt-4">
+                  <p className="text-sm font-bold">已移除 {grayRemoved.length}</p>
+                  <ul className="mt-2 space-y-2">
+                    {grayRemoved.map((shop) => (
+                      <li key={`gone|${shop.brand}|${shop.name}`} className="rounded-xl border-2 border-ink bg-paper px-3 py-2 text-sm text-ink/70">
+                        {shop.brand} {shop.name}
+                        <button
+                          type="button"
+                          disabled={pending}
+                          className="ml-2 min-h-11 rounded-xl border-2 border-ink bg-cream px-3 text-sm text-ink disabled:opacity-60"
+                          onClick={() =>
+                            void run(async () => {
+                              await deskHideShop({ data: { brand: shop.brand, name: shop.name, hidden: false } });
+                              const data = await deskGray();
+                              setGrayOpen(data.open);
+                              setGrayRemoved(data.removed);
+                            }, "已復原")
+                          }
+                        >
+                          復原
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </section>
             <form
               className="mt-6 space-y-3 border-t-2 border-dashed border-ink pt-4"
               onSubmit={(event) => {

@@ -29,14 +29,19 @@ function mapsHref(label: string) {
 }
 
 function entryHtml(row: { at: string; filedAt: string; qty: SoupPin["qty"]; note: string }) {
+  if (row.qty === "未報") {
+    return `<div class="soup-entry"><span class="soup-qty is-listed">未報數量</span><div class="soup-note">官方話有得賣，未有人報過數量</div></div>`;
+  }
   const note = row.note ? `<div class="soup-note">${esc(row.note)}</div>` : "";
   return `<div class="soup-entry"><span class="soup-qty ${qtyPinClass(row.qty)}">${esc(row.qty)}</span><div class="soup-seen">目擊 ${esc(row.at)}</div><div class="soup-filed">報料 ${esc(row.filedAt)}</div>${note}</div>`;
 }
 
 function clusterTone(pins: SoupPin[]) {
-  const none = pins.filter((pin) => pin.qty === "冇晒").length;
-  const few = pins.filter((pin) => pin.qty === "好少").length;
-  const many = pins.length - none - few;
+  const scored = pins.filter((pin) => pin.qty !== "未報");
+  if (!scored.length) return "is-listed";
+  const none = scored.filter((pin) => pin.qty === "冇晒").length;
+  const few = scored.filter((pin) => pin.qty === "好少").length;
+  const many = scored.length - none - few;
   if (none >= few && none >= many) return "is-none";
   if (few >= many) return "is-few";
   return "is-many";
@@ -199,7 +204,10 @@ export function HkMap({
           button.type = "button";
           button.className = `soup-pin ${qtyPinClass(pin.qty)}`;
           button.setAttribute("aria-label", `${pin.brand} ${pin.name} ${pin.qty}`);
-          const lines = pin.history.map((row) => entryHtml(row)).join("");
+          const lines =
+            pin.qty === "未報"
+              ? entryHtml({ at: "", filedAt: "", qty: "未報", note: "" })
+              : pin.history.map((row) => entryHtml(row)).join("");
           const popup = new Popup({ offset: 14, closeButton: false, className: "soup-popup", maxWidth: "280px" }).setHTML(
             `<div class="soup-pop-name">${esc(pin.brand)} ${esc(pin.name)}</div><a class="soup-pop-addr" href="${mapsHref(`${pin.brand} ${pin.name} ${pin.address}`)}" target="_blank" rel="noopener noreferrer">${esc(pin.address)}</a>${lines}`,
           );
@@ -215,7 +223,7 @@ export function HkMap({
           .map((pin) => {
             const latest = pin.history[0];
             const extra = pin.history.length > 1 ? `<div class="soup-filed">同舖仲有 ${pin.history.length - 1} 條</div>` : "";
-            const body = latest ? `${entryHtml(latest)}${extra}` : "";
+            const body = pin.qty === "未報" ? entryHtml({ at: "", filedAt: "", qty: "未報", note: "" }) : latest ? `${entryHtml(latest)}${extra}` : "";
             return `<div class="soup-entry"><div class="soup-pop-name">${esc(pin.brand)} ${esc(pin.name)}</div>${body}</div>`;
           })
           .join("");

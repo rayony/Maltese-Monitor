@@ -54,3 +54,15 @@ export const deskEdit = createServerFn({ method: "POST" })
       at: String(data?.at ?? ""),
     });
   });
+
+export const deskGray = createServerFn({ method: "GET" }).handler(async () => {
+  const { listGrayShops } = await import("@/lib/admin-lock.server");
+  return listGrayShops();
+});
+
+export const deskHideShop = createServerFn({ method: "POST" })
+  .validator((input: { brand: string; name: string; hidden: boolean }) => input)
+  .handler(async ({ data }) => {
+    const { setShopHidden } = await import("@/lib/admin-lock.server");
+    await setShopHidden(String(data?.brand ?? ""), String(data?.name ?? ""), Boolean(data?.hidden));
+  });
